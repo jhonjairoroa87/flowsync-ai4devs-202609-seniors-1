@@ -14,7 +14,7 @@ BACKEND  := backend
 FRONTEND := frontend
 
 .DEFAULT_GOAL := help
-.PHONY: test-unit test-e2e ui test-ui test-web hooks help setup start install env db-up db-down migrate seed db-readonly copia-produccion test clean
+.PHONY: test-unit test-e2e ui test-ui test-web hooks help setup start install env db-up db-down migrate seed db-readonly copia-produccion test image image-run image-stop clean
 
 # La ayuda se genera a partir de los comentarios `## ...` de cada target, para
 # que no haya un segundo listado que mantener a mano y que pueda divergir.
@@ -152,6 +152,45 @@ test-web: ## Corre el recorrido de navegador (Playwright; necesita la aplicació
 hooks: ## Activa los hooks de git del repo (pre-push: make test-ui); una vez por clon
 	@git config core.hooksPath .githooks
 	@echo "✅ Hooks activados (core.hooksPath = .githooks). Antes de cada push correrá: make test-ui"
+
+# ---------------------------------------------------------------------------
+# imagen de la API (backend/Dockerfile)
+# ---------------------------------------------------------------------------
+
+IMAGE           := flowsync-api:local
+IMAGE_CONTAINER := flowsync-api-local
+IMAGE_PORT      ?= 3334
+
+image: ## Construye la imagen de la API (flowsync-api:local)
+	@docker build -t $(IMAGE) $(BACKEND)
+
+# La configuración entra aquí, en tiempo de ejecución: backend/.env y, encima,
+# los valores que dentro del contenedor tienen que ser otros (-e pisa a --env-file):
+#   - HOST=0.0.0.0: con `localhost` la API solo escucharía dentro del contenedor.
+#   - DB_HOST=host.docker.internal: `localhost` es el propio contenedor, no el
+#     host donde publica la base `db`. `--add-host` hace que ese nombre exista
+#     también en Docker Engine de Linux; Docker Desktop ya lo trae.
+#   - APP_URL: Docker no expande el `http://${HOST}:${PORT}` del fichero y la
+#     aplicación rechaza el valor literal al arrancar.
+#   - NODE_ENV=production: el .env de desarrollo dice `development`, y en ese modo
+#     el logger carga pino-pretty, que es devDependency y no está en la imagen.
+image-run: ## Arranca la imagen en segundo plano (puerto IMAGE_PORT, 3334 por defecto)
+	@docker run -d --name $(IMAGE_CONTAINER) \
+		-p $(IMAGE_PORT):3333 \
+		--add-host=host.docker.internal:host-gateway \
+		--env-file $(BACKEND)/.env \
+		-e HOST=0.0.0.0 \
+		-e DB_HOST=host.docker.internal \
+		-e APP_URL=http://localhost:$(IMAGE_PORT) \
+		-e NODE_ENV=production \
+		$(IMAGE)
+	@sleep 2
+	@curl -s http://localhost:$(IMAGE_PORT)/; echo
+
+image-stop: ## Para y borra el contenedor de la API
+	@docker stop $(IMAGE_CONTAINER) >/dev/null
+	@docker rm $(IMAGE_CONTAINER) >/dev/null
+	@echo "🛑 $(IMAGE_CONTAINER) parado y borrado."
 
 # ---------------------------------------------------------------------------
 # start

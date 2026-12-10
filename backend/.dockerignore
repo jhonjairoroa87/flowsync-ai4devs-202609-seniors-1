@@ -1,0 +1,11 @@
+# Se reconstruyen dentro de la imagen: nada del host debe colarse.
+node_modules
+build
+tmp
+
+# Ningún .env viaja al contexto de construcción (.env, .env.test, .env.example...):
+# la configuración entra al arrancar el contenedor.
+.env
+.env.*
+**/.env
+**/.env.*
